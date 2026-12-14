@@ -333,7 +333,7 @@ function carregarModelos(){
       faceapi.nets.tinyFaceDetector.loadFromUri(MODELOS),
       faceapi.nets.faceLandmark68Net.loadFromUri(MODELOS),
       faceapi.nets.faceRecognitionNet.loadFromUri(MODELOS)
-    ]).then(function(){ optDet = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 }); })
+    ]).then(function(){ optDet = new faceapi.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.3 }); })
       .catch(function(e){ modelosP = null; throw e; });
   }
   return modelosP;
@@ -377,7 +377,7 @@ function capturarRosto(videoId, guiaId, statusId, opt){
   var v = $(videoId), guia = $(guiaId), stt = function(t){ $(statusId).textContent = t; };
   var ctl = { cancelado: false };
   var p = new Promise(function(ok, falha){
-    var base = 0, fechado = false, piscou = false, semRosto = 0, inicio = Date.now();
+    var base = 0, fechado = false, piscou = !!opt.semPiscar, semRosto = 0, inicio = Date.now(), hist = [];
     var amostras = [], qtd = opt.amostras || 1;
     stt('Olhe para a câmera');
     function passo(){
@@ -398,9 +398,12 @@ function capturarRosto(videoId, guiaId, statusId, opt){
         if (b.width < v.videoWidth * 0.22){ stt('Aproxime mais o rosto'); return setTimeout(passo, 120); }
         var e = (ear(r.landmarks.getLeftEye()) + ear(r.landmarks.getRightEye())) / 2;
         if (!piscou){
-          base = base ? Math.max(base * 0.995, e) : e;
+          // referência do olho aberto = média dos últimos quadros (antes usava o maior valor, que travava)
           stt('Agora pisque os olhos 😉');
-          if (!fechado && e < base * 0.72) fechado = true;
+          if (!fechado){
+        if (hist.length >= 5 && e < base * 0.75) fechado = true;
+        else { hist.push(e); if (hist.length > 15) hist.shift(); base = hist.reduce(function(a, b){ return a + b; }, 0) / hist.length; }
+      }
           else if (fechado && e > base * 0.85){ piscou = true; stt('Pronto, segure um instante...'); }
           return setTimeout(passo, 40);
         }
@@ -680,7 +683,7 @@ function capturarCadastro(){
   if (!$('mConsent').checked) return msg('mMsg', 'Marque a autorização do colaborador antes de cadastrar.', 'erro');
   msg('mMsg'); $('mBtnCap').disabled = true; $('mCam').style.display = 'block'; $('mStatus').textContent = 'Abrindo a câmera...';
   Promise.all([abrirCamera('mVideo'), carregarModelos()]).then(function(){
-    capCad = capturarRosto('mVideo', 'mGuia', 'mStatus', { amostras: 3, tempoMax: 90000 });
+    capCad = capturarRosto('mVideo', 'mGuia', 'mStatus', { amostras: 3, tempoMax: 90000, semPiscar: true });
     return capCad;
   }).then(function(r){
     $('mStatus').textContent = 'Salvando...';
