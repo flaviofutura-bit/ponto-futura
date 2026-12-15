@@ -378,7 +378,7 @@ function capturarRosto(videoId, guiaId, statusId, opt){
   var ctl = { cancelado: false };
   var p = new Promise(function(ok, falha){
     var base = 0, fechado = false, piscou = !!opt.semPiscar, semRosto = 0, inicio = Date.now(), hist = [];
-    var amostras = [], qtd = opt.amostras || 1;
+    var amostras = [], qtd = opt.amostras || 3, cadastro = !!opt.amostras;
     stt('Olhe para a câmera');
     function passo(){
       if (ctl.cancelado) return falha(new Error('cancelado'));
@@ -401,16 +401,21 @@ function capturarRosto(videoId, guiaId, statusId, opt){
           // referência do olho aberto = média dos últimos quadros (antes usava o maior valor, que travava)
           stt('Agora pisque os olhos 😉');
           if (!fechado){
-        if (hist.length >= 5 && e < base * 0.75) fechado = true;
+        if (hist.length >= 5 && e < base * 0.88) fechado = true;
         else { hist.push(e); if (hist.length > 15) hist.shift(); base = hist.reduce(function(a, b){ return a + b; }, 0) / hist.length; }
       }
-          else if (fechado && e > base * 0.85){ piscou = true; stt('Pronto, segure um instante...'); }
+          else if (fechado && e > base * 0.95){ piscou = true; stt('Pronto, segure um instante...'); }
           return setTimeout(passo, 40);
         }
-        if (e < base * 0.8) return setTimeout(passo, 60);  // espera abrir os olhos
+        if (e < base * 0.9) return setTimeout(passo, 60);  // espera abrir os olhos
         amostras.push(Array.from(r.descriptor));
-        if (amostras.length < qtd){ stt('Capturando ' + (amostras.length + 1) + ' de ' + qtd + '... vire levemente o rosto'); return setTimeout(passo, 500); }
-        ok({ descritor: amostras[0], descritores: amostras, foto: foto(v) });
+        if (amostras.length < qtd){
+          if (cadastro){ stt('Capturando ' + (amostras.length + 1) + ' de ' + qtd + '... vire levemente o rosto'); return setTimeout(passo, 500); }
+          stt('Pronto, segure um instante...'); return setTimeout(passo, 150);
+        }
+        // na batida, manda a média dos 3 quadros (mais confiável que um quadro só)
+        var media = amostras[0].map(function(_, i){ return amostras.reduce(function(s, a){ return s + a[i]; }, 0) / amostras.length; });
+        ok({ descritor: cadastro ? amostras[0] : media, descritores: amostras, foto: foto(v) });
       }).catch(function(){ setTimeout(passo, 300); });
     }
     passo();
