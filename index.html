@@ -190,7 +190,9 @@
       <div class="card aba" data-a="batidas" style="display:none">
         <h2>Batidas do dia</h2>
         <input type="date" id="aData" onchange="carregarBatidas()">
+        <button class="sec" onclick="abrirBatida(-1)">+ Incluir batida esquecida</button>
         <div id="aBatidas"></div>
+        <p class="pequeno">O tipo (Entrada, Saída, Volta) é sempre refeito pela ordem dos horários do dia. Toque em "Corrigir" para mudar a hora ou excluir uma batida.</p>
       </div>
 
       <div class="card aba" data-a="rel" style="display:none">
@@ -269,6 +271,27 @@
     <button onclick="salvarLogin()">Salvar</button>
     <button class="sec" onclick="fechar('mLogin')">Fechar</button>
     <div class="msg" id="mLogMsg"></div>
+  </div>
+</div>
+
+<div class="modal" id="mBatida">
+  <div class="caixa">
+    <h3 id="mBatTit">Incluir batida</h3>
+    <div id="mBatFuncBox">
+      <label>Colaborador</label>
+      <select id="mBatFunc"></select>
+    </div>
+    <p class="pequeno" id="mBatInfo"></p>
+    <label>Hora</label>
+    <input type="time" id="mBatHora">
+    <div id="mBatMotivoBox">
+      <label>Motivo (fica registrado)</label>
+      <input id="mBatMotivo" placeholder="ex.: esqueceu de bater a volta do almoço">
+    </div>
+    <button onclick="salvarBatida()">Salvar</button>
+    <button class="perigo" id="mBatExcluir" onclick="excluirBatida()">Excluir esta batida</button>
+    <button class="sec" onclick="fechar('mBatida')">Fechar</button>
+    <div class="msg" id="mBatMsg"></div>
   </div>
 </div>
 
@@ -723,12 +746,51 @@ function salvarLogin(){
 function carregarBatidas(){
   $('aBatidas').textContent = 'Carregando...';
   adm('adminBatidas', { data: $('aData').value }).then(function(l){
-    $('aBatidas').innerHTML = l.length ? '<table><tr><th>Colaborador</th><th>Hora</th><th>Tipo</th><th>Onde</th><th>Foto</th></tr>' + l.map(function(b){
+    batDia = l;
+    $('aBatidas').innerHTML = l.length ? '<table><tr><th>Colaborador</th><th>Hora</th><th>Tipo</th><th>Onde</th><th>Foto</th><th></th></tr>' + l.map(function(b, i){
       return '<tr><td>' + esc(b.nome) + '</td><td><b>' + esc(b.hora) + '</b></td><td>' + esc(b.tipo) + '</td><td>' + esc(b.origem) +
         (b.distancia !== '' ? '<br><small>' + esc(b.distancia) + ' m da escola</small>' : '') + '</td><td>' +
-        (b.foto ? '<a href="' + esc(b.foto) + '" target="_blank">ver</a>' : '') + '</td></tr>';
+        (b.foto ? '<a href="' + esc(b.foto) + '" target="_blank">ver</a>' : '') + '</td><td><button class="sec" style="padding:6px 10px;font-size:13px" onclick="abrirBatida(' + i + ')">Corrigir</button></td></tr>';
     }).join('') + '</table>' : '<p class="pequeno">Nenhuma batida nesse dia.</p>';
   }).catch(function(e){ $('aBatidas').innerHTML = '<div class="msg erro">' + esc(e.message) + '</div>'; });
+}
+
+var batDia = [], batSel = null;
+function abrirBatida(i){
+  batSel = i >= 0 ? batDia[i] : null;
+  msg('mBatMsg');
+  $('mBatTit').textContent = batSel ? 'Corrigir batida' : 'Incluir batida esquecida';
+  $('mBatFuncBox').style.display = batSel ? 'none' : '';
+  $('mBatExcluir').style.display = batSel ? '' : 'none';
+  $('mBatInfo').textContent = batSel ? batSel.nome + ' — ' + batSel.tipo + ' às ' + batSel.hora + ' (' + $('aData').value.split('-').reverse().join('/') + ')'
+                                     : 'Dia: ' + $('aData').value.split('-').reverse().join('/');
+  $('mBatHora').value = batSel ? batSel.hora : '';
+  $('mBatMotivo').value = '';
+  if (!batSel){
+    var preencher = function(l){ $('mBatFunc').innerHTML = l.map(function(f){ return '<option value="' + esc(f.id) + '">' + esc(f.nome) + '</option>'; }).join(''); };
+    if (admFuncs.length) preencher(admFuncs);
+    else adm('adminFuncionarios').then(function(l){ admFuncs = l; preencher(l); }).catch(function(e){ msg('mBatMsg', e.message, 'erro'); });
+  }
+  abrir('mBatida');
+}
+function salvarBatida(){
+  var hora = $('mBatHora').value, motivo = $('mBatMotivo').value.trim();
+  if (!/^\d{2}:\d{2}$/.test(hora)) return msg('mBatMsg', 'Informe a hora.', 'erro');
+  if (!motivo) return msg('mBatMsg', 'Informe o motivo do ajuste.', 'erro');
+  msg('mBatMsg', 'Salvando...');
+  var p = batSel ? adm('adminAlterarBatida', { id: batSel.id, hora: hora, motivo: motivo })
+                 : adm('adminIncluirBatida', { funcId: $('mBatFunc').value, data: $('aData').value, hora: hora, motivo: motivo });
+  p.then(function(){ fechar('mBatida'); carregarBatidas(); })
+   .catch(function(e){ msg('mBatMsg', e.message, 'erro'); });
+}
+function excluirBatida(){
+  if (!batSel) return;
+  var motivo = $('mBatMotivo').value.trim();
+  if (!motivo) return msg('mBatMsg', 'Escreva o motivo antes de excluir.', 'erro');
+  if (!confirm('Excluir a batida de ' + batSel.nome + ' às ' + batSel.hora + '? Os tipos do dia serão refeitos.')) return;
+  msg('mBatMsg', 'Excluindo...');
+  adm('adminExcluirBatida', { id: batSel.id, motivo: motivo }).then(function(){ fechar('mBatida'); carregarBatidas(); })
+    .catch(function(e){ msg('mBatMsg', e.message, 'erro'); });
 }
 
 function isoLocal(d){ return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); }
